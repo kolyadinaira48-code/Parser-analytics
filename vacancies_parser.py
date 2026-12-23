@@ -13,10 +13,15 @@ import requests
 API_URL = "https://www.arbeitnow.com/api/job-board-api"
 
 MAX_VACANCIES = 30
-MAX_PAGES = 5
-REQUEST_TIMEOUT = 20
+MAX_PAGES = 50
+REQUEST_TIMEOUT = 30
 
-# Папка data рядом с текущим Python-файлом
+# Количество повторных попыток при ошибке
+MAX_RETRIES = 5
+
+# Пауза между обычными запросами
+REQUEST_DELAY = 3
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 OUTPUT_FILE = DATA_DIR / "vacancies.json"
@@ -24,28 +29,35 @@ OUTPUT_FILE = DATA_DIR / "vacancies.json"
 
 # -------------------- КЛЮЧЕВЫЕ СЛОВА --------------------
 
-# Направления, которые нас интересуют.
-# Проверяем именно название должности, чтобы не захватывать
-# инженеров дата-центров и другие нерелевантные позиции.
 ROLE_PATTERNS = [
     r"\bdata analyst\b",
     r"\bbusiness analyst\b",
     r"\bbi analyst\b",
-    r"\bbi analyst\b",
     r"\bbusiness intelligence analyst\b",
     r"\bdata analytics analyst\b",
     r"\banalytics analyst\b",
-    r"\bdata & business analyst\b",
-    r"\bdata and business analyst\b",
-    r"\bdata analysis intern\b",
     r"\bdata analyst intern\b",
     r"\bbusiness analyst intern\b",
     r"\bjunior analyst\b",
     r"\bgraduate analyst\b",
+    r"\breporting analyst\b",
+    r"\boperations analyst\b",
+    r"\bmarket research analyst\b",
+    r"\bmarketing analyst\b",
+    r"\bproduct analyst\b",
+    r"\bfinancial analyst\b",
+    r"\bbusiness systems analyst\b",
+    r"\bprocess analyst\b",
+    r"\bcommercial analyst\b",
+    r"\bdata and business analyst\b",
+    r"\bdata & business analyst\b",
     r"\bvaluation[s]? (?:&|and) data analyst\b",
+    r"\bdata analytics intern\b",
+    r"\banalytics intern\b",
+    r"\bdata specialist\b",
+    r"\breporting specialist\b",
 ]
 
-# Признаки начального уровня.
 ENTRY_KEYWORDS = [
     "junior",
     "intern",
@@ -58,22 +70,21 @@ ENTRY_KEYWORDS = [
     "berufseinstieg",
     "werkstudent",
     "praktikum",
-    "0-1 years",
-    "0-2 years",
-    "0-3 years",
-    "1-2 years",
-    "1-3 years",
     "no experience",
     "without experience",
     "little experience",
     "early career",
     "early-career",
+    "0-1 years",
+    "0-2 years",
+    "0-3 years",
+    "1-2 years",
+    "1-3 years",
 ]
 
-# Исключаем вакансии с явно высоким уровнем должности.
 EXCLUDE_KEYWORDS = [
     "senior",
-    "lead ",
+    "lead",
     "head of",
     "director",
     "principal",
@@ -92,7 +103,6 @@ def clean_html(text):
 
     text = html.unescape(str(text))
 
-    # Удаляем содержимое служебных HTML-блоков
     text = re.sub(
         r"<(script|style).*?>.*?</\1>",
         " ",
@@ -100,69 +110,101 @@ def clean_html(text):
         flags=re.IGNORECASE | re.DOTALL
     )
 
-    # Удаляем HTML-теги
     text = re.sub(r"<[^>]+>", " ", text)
-
-    # Повторно декодируем сущности
     text = html.unescape(text)
-
-    # Убираем лишние пробелы и переносы строк
     text = re.sub(r"\s+", " ", text)
 
     return text.strip()
 
 
 def normalize_text(text):
-    """Приводит текст к единому формату для поиска."""
+    """Приводит текст к нижнему регистру."""
 
     return clean_html(text).lower()
 
 
-# -------------------- ФИЛЬТРАЦИЯ ВАКАНСИЙ --------------------
+# -------------------- ФИЛЬТРАЦИЯ --------------------
 
 def is_relevant_role(title):
-    """Проверяет, относится ли название вакансии к аналитике."""
+    """Проверяет направление вакансии по названию."""
 
     title = normalize_text(title)
 
-    for pattern in ROLE_PATTERNS:
-        if re.search(pattern, title):
-            return True
-
-    return False
+    return any(
+        re.search(pattern, title)
+        for pattern in ROLE_PATTERNS
+    )
 
 
 def is_not_senior(title):
-    """Исключает вакансии высокого уровня."""
+    """Исключает руководящие и высокоуровневые позиции."""
 
     title = normalize_text(title)
 
-    for keyword in EXCLUDE_KEYWORDS:
-        if keyword in title:
-            return False
+    return not any(
+        re.search(
+            r"\b" + re.escape(keyword) + r"\b",
+            title
+        )
+        for keyword in EXCLUDE_KEYWORDS
+    )
 
-    return True
+
+def has_high_experience_requirement(description):
+    """
+    Проверяет, требуется ли явно более двух лет опыта.
+    Если опыт не указан, вакансия не исключается.
+    """
+
+    description = normalize_text(description)
+
+    patterns = [
+        r"(?:at least|minimum of?|min\.?)\s*(\d+)\s*\+?\s*years?",
+        r"\b(\d+)\s*\+\s*years?\b",
+        r"\b(\d+)\s*[-–]\s*(\d+)\s*years?\b",
+        r"\b(\d+)\s+years?\s+(?:of\s+)?(?:professional\s+)?experience\b",
+    ]
+
+    for pattern in patterns:
+        matches = re.findall(pattern, description)
+
+        for match in matches:
+
+            if isinstance(match, tuple):
+                minimum = int(match[0])
+            else:
+                minimum = int(match)
+
+            if minimum > 2:
+                return True
+
+    return False
 
 
 def has_entry_level_signs(vacancy):
     """Проверяет наличие признаков начального уровня."""
 
     title = normalize_text(vacancy.get("title", ""))
-
-    tags = vacancy.get("tags", [])
-    job_types = vacancy.get("job_types", [])
-
-    # Собираем дополнительную информацию о вакансии
-    additional_info = " ".join(
-        str(item) for item in tags + job_types
-    ).lower()
-
     description = normalize_text(vacancy.get("description", ""))
+
+    tags = vacancy.get("tags") or []
+    job_types = vacancy.get("job_types") or []
+
+    if not isinstance(tags, list):
+        tags = [tags]
+
+    if not isinstance(job_types, list):
+        job_types = [job_types]
+
+    additional_info = " ".join(
+        str(item).lower()
+        for item in tags + job_types
+    )
 
     combined_text = " ".join([
         title,
-        additional_info,
-        description
+        description,
+        additional_info
     ])
 
     return any(
@@ -172,20 +214,18 @@ def has_entry_level_signs(vacancy):
 
 
 def is_relevant(vacancy):
-    """Общая проверка вакансии."""
+    """Основная проверка вакансии."""
 
     title = vacancy.get("title", "")
+    description = vacancy.get("description", "")
 
-    # 1. Проверяем направление
     if not is_relevant_role(title):
         return False
 
-    # 2. Исключаем senior и руководящие позиции
     if not is_not_senior(title):
         return False
 
-    # 3. Проверяем начальный уровень
-    if not has_entry_level_signs(vacancy):
+    if has_high_experience_requirement(description):
         return False
 
     return True
@@ -194,43 +234,89 @@ def is_relevant(vacancy):
 # -------------------- ЗАПРОСЫ К API --------------------
 
 def get_vacancies_page(url, session):
-    """Получает одну страницу вакансий."""
+    """Получает страницу с повторными попытками при ошибках."""
 
-    try:
-        response = session.get(
-            url,
-            timeout=REQUEST_TIMEOUT
-        )
+    for attempt in range(MAX_RETRIES):
 
-        response.raise_for_status()
+        try:
+            response = session.get(
+                url,
+                timeout=REQUEST_TIMEOUT
+            )
 
-        data = response.json()
+            # Ограничение количества запросов
+            if response.status_code == 429:
 
-        if not isinstance(data, dict):
-            raise ValueError("API вернул данные неожиданного формата.")
+                retry_after = response.headers.get("Retry-After")
 
-        vacancies = data.get("data")
+                if retry_after:
+                    try:
+                        wait_time = max(1, int(retry_after))
+                    except ValueError:
+                        wait_time = 60
+                else:
+                    wait_time = min(60, 10 * (2 ** attempt))
 
-        if not isinstance(vacancies, list):
-            raise ValueError("В ответе API отсутствует список вакансий.")
+                print(
+                    f"Получена ошибка 429. "
+                    f"Ожидание {wait_time} секунд..."
+                )
 
-        return data
+                time.sleep(wait_time)
+                continue
 
-    except requests.exceptions.Timeout:
-        print("Ошибка: превышено время ожидания ответа API.")
+            # Временные ошибки сервера
+            if response.status_code in (500, 502, 503, 504):
 
-    except requests.exceptions.ConnectionError:
-        print("Ошибка: не удалось подключиться к серверу.")
+                wait_time = min(60, 5 * (2 ** attempt))
 
-    except requests.exceptions.HTTPError as error:
-        print(f"Ошибка HTTP: {error}")
+                print(
+                    f"Ошибка сервера {response.status_code}. "
+                    f"Повтор через {wait_time} секунд..."
+                )
 
-    except requests.exceptions.RequestException as error:
-        print(f"Ошибка запроса: {error}")
+                time.sleep(wait_time)
+                continue
 
-    except (ValueError, json.JSONDecodeError) as error:
-        print(f"Ошибка обработки ответа API: {error}")
+            response.raise_for_status()
 
+            data = response.json()
+
+            if not isinstance(data, dict):
+                raise ValueError("API вернул неожиданный формат данных.")
+
+            if not isinstance(data.get("data"), list):
+                raise ValueError("В ответе API отсутствует список вакансий.")
+
+            return data
+
+        except requests.exceptions.Timeout:
+            print("Превышено время ожидания ответа API.")
+
+        except requests.exceptions.ConnectionError:
+            print("Не удалось подключиться к серверу.")
+
+        except requests.exceptions.HTTPError as error:
+            print(f"Ошибка HTTP: {error}")
+            return None
+
+        except requests.exceptions.RequestException as error:
+            print(f"Ошибка запроса: {error}")
+
+        except (ValueError, json.JSONDecodeError) as error:
+            print(f"Ошибка обработки ответа API: {error}")
+            return None
+
+        if attempt < MAX_RETRIES - 1:
+            wait_time = min(60, 5 * (2 ** attempt))
+
+            print(
+                f"Повторная попытка через {wait_time} секунд..."
+            )
+
+            time.sleep(wait_time)
+
+    print("Не удалось получить страницу после всех попыток.")
     return None
 
 
@@ -239,13 +325,11 @@ def get_vacancies_page(url, session):
 def normalize_vacancy(vacancy):
     """Приводит вакансию к единому формату JSON."""
 
-    description = clean_html(vacancy.get("description", ""))
-
     return {
         "id": str(vacancy.get("slug", "")),
         "name": clean_html(vacancy.get("title", "")),
         "employer": clean_html(vacancy.get("company_name", "")),
-        "description": description,
+        "description": clean_html(vacancy.get("description", "")),
         "url": vacancy.get("url", ""),
         "location": clean_html(vacancy.get("location", "")),
         "remote": vacancy.get("remote", False),
@@ -271,87 +355,115 @@ def collect_vacancies():
     collected = []
     seen_ids = set()
 
+    total_checked = 0
+    total_rejected = 0
+
     print("Начинаем сбор вакансий...")
-    print(f"Цель: до {MAX_VACANCIES} вакансий\n")
+    print(f"Цель: до {MAX_VACANCIES} вакансий")
+    print(f"Максимум страниц: {MAX_PAGES}\n")
 
-    for page in range(1, MAX_PAGES + 1):
+    try:
 
-        if len(collected) >= MAX_VACANCIES:
-            break
-
-        print(f"Загрузка страницы {page}...")
-
-        response_data = get_vacancies_page(
-            current_url,
-            session
-        )
-
-        if response_data is None:
-            print("Сбор остановлен из-за ошибки API.")
-            break
-
-        vacancies = response_data.get("data", [])
-
-        print(f"Получено вакансий на странице: {len(vacancies)}")
-
-        if not vacancies:
-            print("На странице больше нет вакансий.")
-            break
-
-        added_on_page = 0
-
-        for vacancy in vacancies:
-
-            if not isinstance(vacancy, dict):
-                continue
-
-            if not is_relevant(vacancy):
-                continue
-
-            normalized = normalize_vacancy(vacancy)
-
-            vacancy_id = (
-                normalized["id"]
-                or normalized["url"]
-            )
-
-            # Проверка на дубликаты
-            if not vacancy_id or vacancy_id in seen_ids:
-                continue
-
-            seen_ids.add(vacancy_id)
-            collected.append(normalized)
-            added_on_page += 1
-
-            print(
-                f"  + {normalized['name']} "
-                f"| {normalized['employer']}"
-            )
+        for page in range(1, MAX_PAGES + 1):
 
             if len(collected) >= MAX_VACANCIES:
                 break
 
-        print(
-            f"Подходящих вакансий на странице: {added_on_page}"
-        )
+            print(f"\nЗагрузка страницы {page}...")
 
-        # Получаем ссылку на следующую страницу
-        next_url = response_data.get("links", {}).get("next")
+            response_data = get_vacancies_page(
+                current_url,
+                session
+            )
 
-        if not next_url:
-            print("Следующих страниц нет.")
-            break
+            if response_data is None:
+                print("Сбор остановлен из-за ошибки API.")
+                break
 
-        current_url = next_url
+            vacancies = response_data["data"]
 
-        time.sleep(0.5)
+            print(
+                f"Получено вакансий на странице: {len(vacancies)}"
+            )
 
-    session.close()
+            if not vacancies:
+                print("На странице больше нет вакансий.")
+                break
+
+            total_checked += len(vacancies)
+
+            added_on_page = 0
+
+            for vacancy in vacancies:
+
+                if not isinstance(vacancy, dict):
+                    continue
+
+                if not is_relevant(vacancy):
+                    total_rejected += 1
+                    continue
+
+                normalized = normalize_vacancy(vacancy)
+
+                vacancy_id = (
+                    normalized["id"]
+                    or normalized["url"]
+                )
+
+                if not vacancy_id or vacancy_id in seen_ids:
+                    continue
+
+                seen_ids.add(vacancy_id)
+                collected.append(normalized)
+                added_on_page += 1
+
+                level = (
+                    "начальный уровень указан"
+                    if has_entry_level_signs(vacancy)
+                    else "уровень не указан"
+                )
+
+                print(
+                    f"  + {normalized['name']} "
+                    f"| {normalized['employer']} "
+                    f"| {level}"
+                )
+
+                if len(collected) >= MAX_VACANCIES:
+                    break
+
+            print(
+                f"Подходящих вакансий на странице: {added_on_page}"
+            )
+
+            if len(collected) >= MAX_VACANCIES:
+                print("\nДостигнуто необходимое количество вакансий.")
+                break
+
+            next_url = response_data.get(
+                "links", {}
+            ).get("next")
+
+            if not next_url:
+                print("Следующих страниц нет.")
+                break
+
+            current_url = next_url
+
+            time.sleep(REQUEST_DELAY)
+
+    finally:
+        session.close()
+
+    print("\nСтатистика:")
+    print(f"Всего просмотрено записей: {total_checked}")
+    print(f"Отсеяно фильтрами: {total_rejected}")
+    print(f"Собрано уникальных вакансий: {len(collected)}")
 
     return collected
 
 
-# -------------------- СОХРАНЕНИЕ РЕЗУЛЬТАТОВ --------------------
+# -------------------- СОХРАНЕНИЕ --------------------
 
 def save_vacancies(vacancies):
 
@@ -373,7 +485,7 @@ def save_vacancies(vacancies):
     print(f"\nФайл сохранён: {OUTPUT_FILE}")
 
 
-# -------------------- ЗАПУСК ПРОГРАММЫ --------------------
+# -------------------- ЗАПУСК --------------------
 
 def main():
 
@@ -383,11 +495,14 @@ def main():
     print("РЕЗУЛЬТАТЫ СБОРА")
     print("=" * 45)
 
-    print(f"Собрано подходящих вакансий: {len(vacancies)}")
+    print(
+        f"Собрано подходящих вакансий: {len(vacancies)}"
+    )
 
     if vacancies:
         save_vacancies(vacancies)
         print("Сбор завершён.")
+
     else:
         print("Подходящие вакансии не найдены.")
         print("Файл с пустой выборкой не сохранён.")
