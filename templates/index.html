@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Главная — Цифровой след студента{% endblock %}
+
+{% block content %}
+<div class="header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 60px 30px; text-align: center; border-radius: 20px;">
+    <h1>🎓 Цифровой след студента</h1>
+    <p style="font-size: 1.2em; margin-top: 20px;">Узнай, насколько твои навыки соответствуют рынку бизнес-аналитики</p>
+    <div style="margin-top: 30px;">
+        <a href="/market" style="background: white; color: #667eea; padding: 15px 30px; border-radius: 10px; text-decoration: none; margin: 0 10px; font-weight: 600;">📊 Аналитика рынка</a>
+        <a href="/profile" style="background: white; color: #667eea; padding: 15px 30px; border-radius: 10px; text-decoration: none; margin: 0 10px; font-weight: 600;">👤 Мой профиль</a>
+    </div>
+</div>
+
+<div style="padding: 40px 30px;">
+    <h2 style="color: #667eea;">О проекте</h2>
+    <p style="line-height: 1.6; color: #555;">
+        Digital Student Trace — это веб-приложение, которое анализирует реальные вакансии для начинающих аналитиков 
+        и помогает студентам понять, какие навыки нужно развивать для успешного трудоустройства.
+    </p>
+    <h3 style="color: #667eea; margin-top: 30px;">Как это работает?</h3>
+    <ol style="line-height: 1.8; color: #555;">
+        <li>Мы собираем вакансии с открытых источников (Arbeitnow API)</li>
+        <li>Анализируем требования работодателей и выделяем ключевые навыки</li>
+        <li>Сопоставляем навыки с учебными дисциплинами</li>
+        <li>Помогаем студентам составить индивидуальный план развития</li>
+    </ol>
+</div>
+{% endblock %}

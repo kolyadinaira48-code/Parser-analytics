@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}Мой профиль — Цифровой след студента{% endblock %}
+
+{% block content %}
+
+<!-- БЛОК ОШИБОК -->
+{% if errors and errors|length > 0 %}
+<div style="background: #ffebee; border-left: 4px solid #c62828; padding: 20px; margin-bottom: 20px; border-radius: 8px;">
+    <h3 style="color: #c62828; margin-bottom: 10px;">⚠️ Пожалуйста, исправь ошибки:</h3>
+    <ul style="margin: 0; padding-left: 20px; color: #c62828;">
+        {% for error in errors %}
+        <li style="margin-bottom: 5px;">{{ error }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<form method="POST" action="/profile">
+    <!-- Блок 1: О себе -->
+    <div class="form-section">
+        <h2>👤 О тебе</h2>
+        <div class="form-group">
+            <label for="name">Имя <span style="color: #c62828;">*</span></label>
+            <input type="text" id="name" name="name" placeholder="Например: Анна" 
+                   value="{{ name if name else '' }}" required>
+            {% if errors and 'имя' in errors|join(' ')|lower %}
+            <p style="color: #c62828; font-size: 0.9em; margin-top: 5px;">⚠️ Проверь поле "Имя"</p>
+            {% endif %}
+        </div>
+        <div class="form-group">
+            <label for="course">Курс <span style="color: #c62828;">*</span></label>
+            <select id="course" name="course" required>
+                <option value="">Выбери курс</option>
+                <option value="1" {% if course == '1' %}selected{% endif %}>1 курс</option>
+                <option value="2" {% if course == '2' %}selected{% endif %}>2 курс</option>
+                <option value="3" {% if course == '3' %}selected{% endif %}>3 курс</option>
+                <option value="4" {% if course == '4' %}selected{% endif %}>4 курс</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Блок 2: Навыки -->
+    <div class="form-section">
+        <h2>💻 Твои навыки <span style="color: #c62828;">*</span></h2>
+        <p style="color: #666; margin-bottom: 20px;">Отметь навыки, которые ты уже изучаешь или знаешь:</p>
+        
+        {% if errors and 'навык' in errors|join(' ')|lower %}
+        <p style="color: #c62828; margin-bottom: 15px;">⚠️ Выбери хотя бы один навык</p>
+        {% endif %}
+        
+        <div class="skills-grid">
+            {% for skill in ['Python / R', 'SQL / Базы данных', 'Excel / Таблицы', 'Power BI / Tableau / Визуализация', 'Статистика / Теория вероятностей', 'Анализ данных / Data Analysis', 'Бизнес-процессы / BPM / ERP', 'Управление требованиями / Agile', 'Финансовое моделирование', 'AI / ML / Автоматизация'] %}
+            <label class="skill-card">
+                <input type="checkbox" name="skills" value="{{ skill }}">
+                <span class="skill-name">{{ skill }}</span>
+            </label>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Блок 3: Опыт и кейсы -->
+    <div class="form-section">
+        <h2>📋 Опыт и кейсы <span style="color: #999; font-size: 0.7em;">(не обязательно)</span></h2>
+        <div class="form-group">
+            <label for="cases">Опиши проекты, кейсы или учебные работы</label>
+            <textarea id="cases" name="cases" placeholder="Например: 'Делала курсовую по анализу данных в Excel...'">{{ cases if cases else '' }}</textarea>
+            {% if errors and 'опыт' in errors|join(' ')|lower %}
+            <p style="color: #c62828; font-size: 0.9em; margin-top: 5px;">⚠️ Описание слишком короткое</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Кнопка отправки -->
+    <div class="form-section">
+        <button type="submit" class="submit-btn">🚀 Проанализировать мой профиль</button>
+    </div>
+</form>
+
+<!-- Блок результата (показывается после отправки формы) -->
+{% if show_result %}
+<div class="result-section visible">
+    <h2 style="color: #667eea; margin-bottom: 20px;">📊 Твой результат</h2>
+    
+    <!-- Процент совпадения -->
+    <div class="result-card" style="text-align: center;">
+        <h3>🎯 Совпадение с рынком</h3>
+        <div style="font-size: 3em; font-weight: 700; color: #667eea; margin: 20px 0;">
+            {{ match_percent }}%
+        </div>
+    </div>
+
+    <!-- Совпавшие навыки -->
+    <div class="result-card">
+        <h3>✅ Твои навыки, которые ценятся на рынке</h3>
+        {% if matched %}
+            {% for skill in matched %}
+            <span class="skill-tag matched">{{ skill }}</span>
+            {% endfor %}
+        {% else %}
+            <p style="color: #999;">Пока нет совпадений с топом рынка</p>
+        {% endif %}
+    </div>
+
+    <!-- Чего не хватает -->
+    <div class="result-card">
+        <h3>⚠️ Чего не хватает для топовых вакансий</h3>
+        {% if missing %}
+            {% for skill in missing %}
+            <span class="skill-tag missing">{{ skill }}</span>
+            {% endfor %}
+        {% else %}
+            <p style="color: #2e7d32; font-weight: 600;">🎉 Ты соответствуешь всем ключевым требованиям!</p>
+        {% endif %}
+    </div>
+
+    <!-- Рекомендуемые дисциплины -->
+    <div class="result-card">
+        <h3>📚 Рекомендуемые дисциплины для изучения</h3>
+        <ul class="discipline-list">
+            {% for discipline in disciplines %}
+            <li>📖 {{ discipline }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}

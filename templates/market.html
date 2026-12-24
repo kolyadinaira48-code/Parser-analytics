@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Аналитика рынка — Цифровой след студента{% endblock %}
+
+{% block content %}
+<div class="form-section">
+    <h2>📊 Аналитика рынка труда</h2>
+    <p style="color: #666; margin-bottom: 20px;">
+        Проанализировано вакансий: <strong>{{ total_vacancies }}</strong>
+    </p>
+    
+    <h3 style="color: #667eea; margin-top: 30px;">Рейтинг востребованных навыков</h3>
+    
+    <div style="margin-top: 20px;">
+        {% for skill in skills %}
+        <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; margin-bottom: 15px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <h4 style="margin: 0; color: #333;">{{ skill['навык'] }}</h4>
+                <span style="background: #667eea; color: white; padding: 5px 15px; border-radius: 20px; font-weight: 600;">
+                    {{ skill['доля_вакансий'] }}
+                </span>
+            </div>
+            <p style="color: #666; margin: 5px 0;">
+                Встречается в <strong>{{ skill['вакансий'] }}</strong> вакансиях
+            </p>
+            <p style="color: #888; font-size: 0.9em; margin: 5px 0;">
+                <strong>Ключевые слова:</strong> {{ skill['найденные_ключевые_слова'] | join(', ') }}
+            </p>
+            <p style="color: #888; font-size: 0.9em; margin: 5px 0;">
+                <strong>Дисциплины:</strong> {{ skill['соответствующие_дисциплины'] | join(', ') }}
+            </p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}
